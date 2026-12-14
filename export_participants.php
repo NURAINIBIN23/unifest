@@ -1,48 +1,51 @@
 <?php
-require 'config/db.php';
-session_start();
+require_once __DIR__ . '/includes/init.php';
+require_login();
 
-if (!isset($_GET['id']) || !isset($_SESSION['user_id'])) {
-    die("Access Denied");
+$event_id = input_int($_GET, 'id');
+$event = $event_id ? find_event($pdo, $event_id) : null;
+
+if (!$event) {
+    abort(404, 'Event not found.');
+}
+if (!can_manage_event($event)) {
+    abort(403, 'Access denied: you do not own this event.');
 }
 
-$event_id = $_GET['id'];
-$user_id = $_SESSION['user_id'];
-$role = $_SESSION['user_role'];
-
-// Verify Ownership
-$stmt = $pdo->prepare("SELECT * FROM events WHERE id = ?");
-$stmt->execute([$event_id]);
-$event = $stmt->fetch();
-
-if ($role != 'admin' && $event['organizer_id'] != $user_id) {
-    die("Access Denied");
-}
-
-// Fetch Data
-$sql = "SELECT u.name, u.email, u.phone, u.organization, r.status, r.registration_date 
-        FROM registrations r 
-        JOIN users u ON r.user_id = u.id 
-        WHERE r.event_id = ?";
-$stmt = $pdo->prepare($sql);
+$stmt = $pdo->prepare(
+    "SELECT u.name, u.email, u.phone, u.organization, r.status, r.registration_date
+       FROM registrations r
+       JOIN users u ON r.user_id = u.id
+      WHERE r.event_id = ? AND r.status IN ('confirmed', 'attended')
+      ORDER BY r.registration_date"
+);
 $stmt->execute([$event_id]);
 $participants = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-// Set Headers to force download
-header('Content-Type: text/csv');
-header('Content-Disposition: attachment; filename="participants_event_'.$event_id.'.csv"');
+/**
+ * Stop "CSV/formula injection": a name such as =HYPERLINK(...) would run
+ * as a formula when the file is opened in Excel. Prefix such cells with '.
+ */
+function csv_safe(?string $value): string
+{
+    $value = (string) $value;
+    return preg_match('/^[=+\-@\t\r]/', $value) ? "'" . $value : $value;
+}
 
-// Create File Pointer
+// Discard anything buffered by init.php, then send the file
+while (ob_get_level() > 0) {
+    ob_end_clean();
+}
+header('Content-Type: text/csv; charset=UTF-8');
+header('Content-Disposition: attachment; filename="participants_event_' . $event_id . '.csv"');
+
 $output = fopen('php://output', 'w');
+fwrite($output, "\xEF\xBB\xBF"); // UTF-8 BOM so Excel shows names correctly
 
-// Add Column Headings
 fputcsv($output, ['Name', 'Email', 'Phone', 'Organization', 'Status', 'Registration Date']);
-
-// Add Rows
 foreach ($participants as $row) {
-    fputcsv($output, $row);
+    fputcsv($output, array_map('csv_safe', array_values($row)));
 }
 
 fclose($output);
 exit;
-?>

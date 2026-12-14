@@ -1,55 +1,104 @@
 <?php
-require 'config/db.php';
-require 'includes/header.php';
+require_once __DIR__ . '/includes/init.php';
+require_role('admin');
 
-if ($_SESSION['user_role'] != 'admin' || !isset($_GET['id'])) {
-    die("Access Denied");
+$id = input_int($_GET, 'id');
+if ($id === null) {
+    redirect('manage_users.php');
+}
+if ($id === current_user_id()) {
+    // Changing your own role here could lock you out of the admin area
+    flash('error', 'Use My Profile to edit your own account.');
+    redirect('manage_users.php');
 }
 
-$id = $_GET['id'];
-
-// Handle Form Submit
-if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-    $name = $_POST['name'];
-    $email = $_POST['email'];
-    $role = $_POST['role'];
-    $phone = $_POST['phone'];
-    
-    $stmt = $pdo->prepare("UPDATE users SET name=?, email=?, role=?, phone=? WHERE id=?");
-    $stmt->execute([$name, $email, $role, $phone, $id]);
-    echo "<script>alert('User Updated'); window.location.href='manage_users.php';</script>";
-}
-
-// Fetch User
 $stmt = $pdo->prepare("SELECT * FROM users WHERE id = ?");
 $stmt->execute([$id]);
-$user = $stmt->fetch();
+$user = $stmt->fetch(PDO::FETCH_ASSOC);
+if (!$user) {
+    abort(404, 'User not found.');
+}
+
+$errors = [];
+$form = $user;
+
+// Handle form submit
+if (is_post()) {
+    csrf_verify();
+
+    $form = [
+        'name'  => trim((string) ($_POST['name'] ?? '')),
+        'email' => strtolower(trim((string) ($_POST['email'] ?? ''))),
+        'phone' => trim((string) ($_POST['phone'] ?? '')),
+        'role'  => (string) ($_POST['role'] ?? ''),
+    ];
+
+    if (str_len($form['name']) < 2 || str_len($form['name']) > 100) {
+        $errors[] = 'Name must be 2–100 characters.';
+    }
+    if (!filter_var($form['email'], FILTER_VALIDATE_EMAIL) || strlen($form['email']) > 100) {
+        $errors[] = 'Please enter a valid email address.';
+    }
+    if (!preg_match('/^[0-9+\-\s]{7,20}$/', $form['phone'])) {
+        $errors[] = 'Phone number may only contain digits, spaces, + and - (7–20 characters).';
+    }
+    if (!in_array($form['role'], ROLES, true)) {
+        $errors[] = 'Please choose a valid role.';
+    }
+
+    if (!$errors) {
+        try {
+            $pdo->prepare("UPDATE users SET name = ?, email = ?, role = ?, category = ?, phone = ? WHERE id = ?")
+                ->execute([$form['name'], $form['email'], $form['role'], role_to_category($form['role']), $form['phone'], $id]);
+            flash('success', "User '" . $form['name'] . "' updated.");
+            redirect('manage_users.php');
+        } catch (PDOException $e) {
+            if (!is_duplicate_key($e)) {
+                throw $e;
+            }
+            $errors[] = 'That email address is already used by another account.';
+        }
+    }
+}
+
+$page_title = 'Edit User';
+require __DIR__ . '/includes/header.php';
 ?>
 
-<h2>Edit User: <?= htmlspecialchars($user['name']) ?></h2>
+<h2>Edit User: <?= e($user['name']) ?></h2>
+
+<?php if ($errors): ?>
+    <ul class="form-errors" role="alert" style="max-width:500px;">
+        <?php foreach ($errors as $err): ?>
+            <li><?= e($err) ?></li>
+        <?php endforeach; ?>
+    </ul>
+<?php endif; ?>
+
 <form method="POST" style="max-width:500px;">
+    <?= csrf_field() ?>
     <div class="form-group">
-        <label>Name</label>
-        <input type="text" name="name" value="<?= htmlspecialchars($user['name']) ?>" required>
+        <label for="name">Name</label>
+        <input type="text" id="name" name="name" maxlength="100" value="<?= e($form['name']) ?>" required>
     </div>
     <div class="form-group">
-        <label>Email</label>
-        <input type="email" name="email" value="<?= htmlspecialchars($user['email']) ?>" required>
+        <label for="email">Email</label>
+        <input type="email" id="email" name="email" maxlength="100" value="<?= e($form['email']) ?>" required>
     </div>
     <div class="form-group">
-        <label>Phone</label>
-        <input type="text" name="phone" value="<?= htmlspecialchars($user['phone']) ?>" required>
+        <label for="phone">Phone</label>
+        <input type="text" id="phone" name="phone" maxlength="20" value="<?= e($form['phone']) ?>" required>
     </div>
     <div class="form-group">
-        <label>Role</label>
-        <select name="role">
-            <option value="student" <?= $user['role']=='student'?'selected':'' ?>>Student</option>
-            <option value="staff" <?= $user['role']=='staff'?'selected':'' ?>>Staff</option>
-            <option value="admin" <?= $user['role']=='admin'?'selected':'' ?>>Admin</option>
-            <option value="public" <?= $user['role']=='public'?'selected':'' ?>>Public</option>
+        <label for="role">Role</label>
+        <select id="role" name="role">
+            <?php foreach (ROLES as $r): ?>
+                <option value="<?= e($r) ?>" <?= $form['role'] === $r ? 'selected' : '' ?>><?= e(ucfirst($r)) ?></option>
+            <?php endforeach; ?>
         </select>
     </div>
     <button type="submit" class="btn">Update User</button>
     <a href="manage_users.php" style="margin-left:10px;">Cancel</a>
 </form>
-<?php require 'includes/footer.php'; ?>
+
+<?php require __DIR__ . '/includes/footer.php'; ?>
