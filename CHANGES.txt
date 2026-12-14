@@ -1,0 +1,202 @@
+UniFest – CHANGES (branch: refactor-db-security, v1.0.0 -> v2.0.0-dev)
+=========================================================================
+
+HOW TO APPLY
+------------
+1. Back up the database (phpMyAdmin > UniFest_db > Export > Quick > SQL)
+   and copy your current htdocs/unifest folder somewhere safe.
+2. Extract this zip into htdocs, replacing the old files.
+3. Run in phpMyAdmin (SQL tab, with UniFest_db selected), in order:
+     migrations/001_security_schema_fixes.sql   (once)
+     migrations/002_login_attempts.sql          (once)
+     migrations/003_seed_demo_data.sql          (any time; resets demo data)
+4. Optional clean-up of old files the zip cannot delete for you:
+     - email_log.txt in the web root (new logs go to storage/email_log.txt;
+       the old file is already blocked by the new .htaccess)
+     - manage_user.php (now only redirects to manage_users.php)
+     - unused duplicate posters in assets/uploads/ (only the newest
+       "1768225150_..." file is used by event 1)
+
+The look of the pages is unchanged on purpose: visual redesign belongs to
+the style-modern-ui branch. Only small layout fixes were made.
+
+
+DATABASE (migrations/)
+----------------------
+001_security_schema_fixes.sql
+  - registrations.status: added 'attended' (Mark Present silently saved ''
+    before); the two broken '' rows become 'attended'.
+  - registrations foreign keys: ON DELETE CASCADE (deleting an event or a
+    user with registrations used to crash).
+  - UNIQUE (user_id, event_id) on registrations and feedback.
+  - CHECK: feedback.rating between 1 and 5.
+002_login_attempts.sql
+  - New table used to throttle repeated failed logins.
+
+
+NEW FILES
+---------
+includes/init.php        Bootstrap for every page: hardened session, DB,
+                         security headers, timezone (Asia/Kuala_Lumpur) and
+                         helpers e(), redirect(), require_login(),
+                         require_role(), login_user(), logout_user(),
+                         flash()/render_flashes(), csrf_field()/csrf_verify(),
+                         input_int(), abort(). Re-checks the user on every
+                         request, so suspensions/role changes apply at once.
+includes/event_form.php  One shared create/edit event form (was duplicated).
+assets/default-poster.png Local fallback poster (via.placeholder.com is gone).
+.htaccess (root)         Blocks .sql/.txt/.json/dotfiles, directory listing.
+config|includes|migrations|storage/.htaccess   Deny all web access.
+assets/uploads/.htaccess Scripts can never run from the uploads folder.
+storage/email_log.txt    Simulated email log moved out of the web root.
+.gitignore, CHANGES.txt
+
+
+SECURITY FIXES (P0 = critical, P1 = high)
+-----------------------------------------
+P0 register.php         Role is whitelisted (student/staff/public). Choosing
+                        "admin" by editing the form is no longer possible.
+P0 uploads              Real image type checked (finfo + getimagesize), 2 MB
+                        limit, random file names; file names can no longer
+                        inject HTML/JS (stored XSS).
+P0 CSRF                 Every form and every state-changing action (approve,
+                        reject, delete/suspend/activate user, delete event,
+                        mark present, join/cancel, feedback, broadcast,
+                        profile, login, register) is POST + CSRF token.
+                        Old GET links do nothing anymore.
+P0 attendance           Mark Present now saves (needs migration 001).
+P0 deletes              Deleting events/users with registrations works
+                        (needs migration 001); poster files are removed too.
+P0 IDOR                 Mark Present only accepts registrations that belong
+                        to the organizer's own event.
+P1 event_details.php    Pending/archived events: only organizer + admin.
+                        Joining checks approval, close date, event date and
+                        capacity (row-locked so the last slot cannot be taken
+                        twice). Feedback: registered users, after the event,
+                        rating 1–5, once.
+P1 login.php            Session ID regenerated on login; throttling (5 fails
+                        per email / 20 per IP in 15 min); same response time
+                        for unknown emails; hashes auto-upgraded.
+P1 sessions             HttpOnly + SameSite cookies, strict mode, proper
+                        logout (session + cookie destroyed).
+P1 errors               Database errors are logged, never shown to visitors.
+P1 output escaping      All user/DB values printed through e().
+P1 README               Admin password removed from the docs.
+   export_participants  CSV formula injection blocked; UTF-8 BOM for Excel.
+
+
+CODE STRUCTURE (P2)
+-------------------
+- Every page: require_once includes/init.php first, logic and redirects
+  BEFORE header.php, then the view (fixes "headers already sent" outside
+  XAMPP). alert()+JS redirects replaced by flash messages (Post/Redirect/Get).
+- Repeated auth checks replaced by require_login()/require_role().
+- Shared rules live in includes/functions.php: event validation, capacity,
+  poster upload/delete, password rules, login throttling.
+- config/db.php: utf8mb4, associative fetch mode, env-variable overrides.
+- manage_user.php (duplicate) now just redirects to manage_users.php.
+- Role rules made consistent: only admin/staff/student can create events.
+- Cancelling keeps the row as status 'cancelled' (history) instead of DELETE.
+- notifications.php fetches before marking read, so new items are
+  highlighted and the bell badge clears.
+- Dashboard: footer restored; admin "Total Participants" counts active
+  registrations only; header row text readable.
+- style.css: dead login/register :has() rules removed; flash and
+  POST-button helper classes added. Duplicate .badge style removed.
+
+
+FILE-BY-FILE
+------------
+Modified: admin_action.php, admin_reports.php, create_event.php,
+dashboard.php, delete_event.php, edit_event.php, edit_user.php,
+event_details.php, export_participants.php, index.php, login.php,
+logout.php, manage_user.php, manage_users.php, notifications.php,
+profile.php, register.php, view_feedback.php, view_participants.php,
+config/db.php, includes/header.php, includes/functions.php,
+assets/style.css, README.txt
+Unchanged: includes/footer.php, unifest_db.sql (kept as the v1.0.0
+baseline; apply migrations on top), .vscode/
+
+
+KNOWN LIMITS / LEFT FOR OTHER BRANCHES
+--------------------------------------
+- "University Only" still means "logged in" (public-role accounts can see
+  those events). Restricting it to staff/students is a product decision for
+  feature-event-evolution.
+- Edits to an already approved event do not send it back for re-approval.
+- Logout is still a GET link (low risk); can become a POST button in the
+  UI branch.
+- Visual redesign, responsive layout, checkbox interests, date formatting:
+  style-modern-ui.
+
+=========================================================================
+UPDATE 2 – Admin Portal, demo data and posters
+=========================================================================
+
+DEMO / TEST ACCOUNTS  (created by migrations/003_seed_demo_data.sql)
+---------------------------------------------------------------------
+Test password for ALL demo accounts:   UniFest@2026
+(Demo data only – never use these accounts on a real/public server.)
+
+  Role      Email                    Sign in at        Notes
+  admin     admin@unifest.test       admin_login.php   approve the pending hackathon
+  staff     organizer@unifest.test   login.php         "organizer": owns 6 events
+  student   student@unifest.test     login.php         joined 5, organises 1, 2 unread
+  public    public@unifest.test      login.php         joined 3 incl. a past event
+
+  Extra participants (same password): amir@, grace@, ravi@ (students),
+  daniel@ (staff, organises 3 events), aminah@ (public) – all @unifest.test
+
+  The users.role enum has no 'organizer' value; staff are the event
+  organisers, so the organizer account is a staff account.
+
+DEMO EVENTS (dates relative to the day 003 is run)
+---------------------------------------------------------------------
+  FCI Final Year Project Showcase ....... Academic     upcoming, open
+  Inter-Faculty Futsal Championship ..... Sport        upcoming, FULL 4/4, univ-only
+  Borneo Cultural Night ................. Cultural     upcoming, open (by a student)
+  Tanjung Lipat Beach Clean-Up .......... Volunteering upcoming, closes in 4 days
+  UI/UX Design Sprint Workshop .......... Workshop     upcoming, registration CLOSED
+  Python for Data Analysis (Online) ..... Course       open, unlimited, RM50, 1 cancelled
+  Public Lecture: Ethics of AI .......... Seminar      past, 3 attended + 1 no-show, feedback
+  UMS Campus Fun Run 5K ................. Sport        past, 4 attended, feedback 2–5 stars
+  Hands-on Arduino IoT Workshop ......... Workshop     past, feedback 1–5 stars, univ-only
+  Smart Campus Hackathon ................ Competition  PENDING admin approval
+
+NEW / CHANGED FILES
+---------------------------------------------------------------------
+admin_login.php          NEW. Admin Portal (darker theme). Uses init.php,
+                         csrf_field(), login_user(), flash() and the same
+                         throttling as login.php. A non-admin with a correct
+                         password is logged out (no session kept) and sees
+                         "Access denied: Administrator account required"
+                         (counted as a failed attempt). Signed-in admins go to
+                         the dashboard; signed-in non-admins are told to log
+                         out first.
+login.php                Admin accounts are NOT signed in here: they are
+                         redirected to admin_login.php with their email
+                         pre-filled and an info message. Subtle "Admin Portal"
+                         link under the form.
+includes/footer.php      Subtle "Admin Portal" link (hidden when an admin is
+                         signed in).
+includes/init.php        require_role('admin') sends guests to the Admin Portal.
+logout.php               Admins return to admin_login.php, others to login.php.
+includes/functions.php   EVENT_TYPES += Academic, Cultural, Volunteering;
+                         POSTER_PLACEHOLDER = assets/default-poster.png.
+assets/style.css         .footer-admin-link style.
+assets/default-poster.png  NEW fallback poster (800x450).
+assets/uploads/demo-*.jpg  NEW posters for the 10 demo events.
+assets/uploads/event-*.jpg NEW posters for the 2 original events.
+migrations/003_seed_demo_data.sql  NEW:
+  1. events.type enum extended (Academic, Cultural, Volunteering appended;
+     existing values unchanged).
+  2. Deletes all *@unifest.test accounts first (cascades to their events,
+     registrations, feedback, notifications) -> safe to re-run.
+  3. 9 demo accounts, each with its own bcrypt hash from PHP password_hash().
+  4. 10 events, 28 registrations, 10 feedback entries, 7 notifications.
+  5. Points the 2 original events at their new posters.
+  Requires migrations 001 and 002 first.
+assets/img/no-poster.svg  REMOVED (replaced by default-poster.png; delete
+                          the old file from htdocs if you like).
+
+All posters are 800x450 JPG, generated with Python/Pillow.
