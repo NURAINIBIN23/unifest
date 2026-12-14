@@ -1,46 +1,41 @@
 <?php
-require 'config/db.php';
-require 'includes/header.php';
+require_once __DIR__ . '/includes/init.php';
+require_role('admin');
 
-if ($_SESSION['user_role'] != 'admin') {
-    header("Location: dashboard.php");
-    exit;
+// 1. Filters (validated against fixed lists)
+$month    = input_int($_GET, 'filter_month', 1, 12);
+$category = (string) ($_GET['filter_category'] ?? '');
+if (!in_array($category, EVENT_TYPES, true)) {
+    $category = '';
 }
 
-// 1. Build Query Dynamically
-$sql = "SELECT events.*, users.name as organizer 
-        FROM events 
-        JOIN users ON events.organizer_id = users.id 
-        WHERE 1=1"; // Start with a true condition
-
+$sql = "SELECT events.*, users.name AS organizer
+          FROM events
+          JOIN users ON events.organizer_id = users.id
+         WHERE 1=1";
 $params = [];
 $title_parts = [];
 
-// Filter by Month
-if (!empty($_GET['filter_month'])) {
-    $month = $_GET['filter_month'];
+if ($month !== null) {
     $sql .= " AND MONTH(event_date) = ?";
     $params[] = $month;
-    $title_parts[] = "Month: " . date("F", mktime(0, 0, 0, $month, 10));
+    $title_parts[] = 'Month: ' . date('F', mktime(0, 0, 0, $month, 10));
 }
-
-// Filter by Category
-if (!empty($_GET['filter_category'])) {
-    $cat = $_GET['filter_category'];
+if ($category !== '') {
     $sql .= " AND type = ?";
-    $params[] = $cat;
-    $title_parts[] = "Category: " . htmlspecialchars($cat);
+    $params[] = $category;
+    $title_parts[] = 'Category: ' . $category;
 }
-
 $sql .= " ORDER BY event_date DESC";
 
-// Execute Query
 $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
 $events = $stmt->fetchAll();
 
-// Construct Title
-$report_title = empty($title_parts) ? "All Events" : implode(" | ", $title_parts);
+$report_title = $title_parts ? implode(' | ', $title_parts) : 'All Events';
+
+$page_title = 'Reports';
+require __DIR__ . '/includes/header.php';
 ?>
 
 <h2>Generate Reports</h2>
@@ -48,26 +43,23 @@ $report_title = empty($title_parts) ? "All Events" : implode(" | ", $title_parts
 <div style="background:#f4f4f4; padding:20px; border-radius:8px; margin-bottom:20px;">
     <form method="GET" style="display:flex; gap:10px; align-items:flex-end; flex-wrap: wrap;">
         <div>
-            <label>By Month:</label>
-            <select name="filter_month" style="padding: 8px;">
+            <label for="filter_month">By Month:</label>
+            <select id="filter_month" name="filter_month" style="padding: 8px;">
                 <option value="">All Months</option>
-                <?php for($m=1; $m<=12; $m++): ?>
-                    <option value="<?= $m ?>" <?= (isset($_GET['filter_month']) && $_GET['filter_month'] == $m) ? 'selected' : '' ?>>
-                        <?= date("F", mktime(0, 0, 0, $m, 10)) ?>
+                <?php for ($m = 1; $m <= 12; $m++): ?>
+                    <option value="<?= $m ?>" <?= $month === $m ? 'selected' : '' ?>>
+                        <?= date('F', mktime(0, 0, 0, $m, 10)) ?>
                     </option>
                 <?php endfor; ?>
             </select>
         </div>
         <div>
-            <label>By Category:</label>
-            <select name="filter_category" style="padding: 8px;">
+            <label for="filter_category">By Category:</label>
+            <select id="filter_category" name="filter_category" style="padding: 8px;">
                 <option value="">All Categories</option>
-                <option value="Workshop" <?= (isset($_GET['filter_category']) && $_GET['filter_category'] == 'Workshop') ? 'selected' : '' ?>>Workshop</option>
-                <option value="Seminar" <?= (isset($_GET['filter_category']) && $_GET['filter_category'] == 'Seminar') ? 'selected' : '' ?>>Seminar</option>
-                <option value="Competition" <?= (isset($_GET['filter_category']) && $_GET['filter_category'] == 'Competition') ? 'selected' : '' ?>>Competition</option>
-                <option value="Festival" <?= (isset($_GET['filter_category']) && $_GET['filter_category'] == 'Festival') ? 'selected' : '' ?>>Festival</option>
-                <option value="Sport" <?= (isset($_GET['filter_category']) && $_GET['filter_category'] == 'Sport') ? 'selected' : '' ?>>Sport</option>
-                <option value="Course" <?= (isset($_GET['filter_category']) && $_GET['filter_category'] == 'Course') ? 'selected' : '' ?>>Course</option>
+                <?php foreach (EVENT_TYPES as $type): ?>
+                    <option value="<?= e($type) ?>" <?= $category === $type ? 'selected' : '' ?>><?= e($type) ?></option>
+                <?php endforeach; ?>
             </select>
         </div>
         <button type="submit" class="btn">Generate Report</button>
@@ -75,10 +67,10 @@ $report_title = empty($title_parts) ? "All Events" : implode(" | ", $title_parts
     </form>
 </div>
 
-<h3>Report Result: <?= $report_title ?> (<?= count($events) ?> records found)</h3>
+<h3>Report Result: <?= e($report_title) ?> (<?= count($events) ?> records found)</h3>
 
 <?php if (count($events) > 0): ?>
-    <button onclick="window.print()" class="btn" style="background:blue; margin-bottom:10px;">Print / Save PDF</button>
+    <button type="button" onclick="window.print()" class="btn" style="background:blue; margin-bottom:10px;">Print / Save PDF</button>
 
     <table style="width:100%; border-collapse: collapse; background: white;" border="1">
         <thead>
@@ -92,14 +84,14 @@ $report_title = empty($title_parts) ? "All Events" : implode(" | ", $title_parts
             </tr>
         </thead>
         <tbody>
-            <?php foreach ($events as $e): ?>
+            <?php foreach ($events as $ev): ?>
                 <tr>
-                    <td style="padding:8px;"><?= htmlspecialchars($e['event_name']) ?></td>
-                    <td style="padding:8px;"><?= htmlspecialchars($e['event_date']) ?></td>
-                    <td style="padding:8px;"><?= htmlspecialchars($e['type']) ?></td>
-                    <td style="padding:8px;"><?= htmlspecialchars($e['organizer']) ?></td>
-                    <td style="padding:8px;"><?= htmlspecialchars($e['max_participants']) ?></td>
-                    <td style="padding:8px;"><?= ucfirst($e['status']) ?></td>
+                    <td style="padding:8px;"><?= e($ev['event_name']) ?></td>
+                    <td style="padding:8px;"><?= e($ev['event_date']) ?></td>
+                    <td style="padding:8px;"><?= e($ev['type']) ?></td>
+                    <td style="padding:8px;"><?= e($ev['organizer']) ?></td>
+                    <td style="padding:8px;"><?= $ev['max_participants'] === null ? 'Unlimited' : e($ev['max_participants']) ?></td>
+                    <td style="padding:8px;"><?= e(ucfirst((string) $ev['status'])) ?></td>
                 </tr>
             <?php endforeach; ?>
         </tbody>
@@ -108,4 +100,4 @@ $report_title = empty($title_parts) ? "All Events" : implode(" | ", $title_parts
     <p style="padding: 20px; background: white; text-align: center; border: 1px solid #ddd;">No events found matching these filters.</p>
 <?php endif; ?>
 
-<?php require 'includes/footer.php'; ?>
+<?php require __DIR__ . '/includes/footer.php'; ?>

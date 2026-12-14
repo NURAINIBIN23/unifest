@@ -1,37 +1,63 @@
 <?php
-require 'config/db.php';
-// Note: We do NOT include the standard header here to have full control over the design
-session_start();
+require_once __DIR__ . '/includes/init.php';
+// Note: this page keeps its own full-screen layout (no standard header).
 
-if (isset($_SESSION['user_id'])) {
-    header("Location: dashboard.php");
-    exit;
+if (is_logged_in()) {
+    redirect('dashboard.php');
 }
 
 $error = '';
+$email = '';
 
-if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-    $email = $_POST['email'];
-    $password = $_POST['password'];
+if (is_post()) {
+    csrf_verify();
 
-    $stmt = $pdo->prepare("SELECT * FROM users WHERE email = ?");
-    $stmt->execute([$email]);
-    $user = $stmt->fetch();
+    $email    = strtolower(trim((string) ($_POST['email'] ?? '')));
+    $password = (string) ($_POST['password'] ?? '');
+    $ip       = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
 
-    if ($user && password_verify($password, $user['password'])) {
-        if (isset($user['status']) && $user['status'] == 'suspended') {
-            $error = "Your account has been suspended. Please contact Admin.";
-        } else {
-            $_SESSION['user_id'] = $user['id'];
-            $_SESSION['user_name'] = $user['name'];
-            $_SESSION['user_role'] = $user['role'];
-            header("Location: dashboard.php");
-            exit;
-        }
+    if (login_is_throttled($pdo, $email, $ip)) {
+        $error = 'Too many failed login attempts. Please wait 15 minutes and try again.';
     } else {
-        $error = "Invalid email or password.";
+        $stmt = $pdo->prepare("SELECT * FROM users WHERE email = ?");
+        $stmt->execute([$email]);
+        $user = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        // Always run password_verify (against a dummy hash when the email is
+        // unknown) so response time does not reveal which emails exist.
+        // The dummy is a bcrypt hash of a random, discarded string.
+        $hash = $user['password'] ?? '$2y$10$7dAfJZKlHz.OrJJuMsLgOOMMIKhP0rzUOM2.r.ZQpCack8qGAMdiO';
+        $valid = password_verify($password, $hash) && $user;
+
+        if (!$valid) {
+            record_failed_login($pdo, $email, $ip);
+            $error = 'Invalid email or password.';
+        } elseif ($user['status'] === 'suspended') {
+            $error = 'Your account has been suspended. Please contact the Admin.';
+        } elseif ($user['role'] === 'admin') {
+            // Administrators use the separate Admin Portal. Not logged in
+            // here; their email is carried over so they only retype the password.
+            clear_failed_logins($pdo, $email);
+            $_SESSION['admin_login_email'] = $email;
+            flash('info', 'Administrator accounts sign in through the Admin Portal.');
+            redirect('admin_login.php');
+        } else {
+            clear_failed_logins($pdo, $email);
+
+            // Upgrade old hashes automatically if PHP's default algorithm changes
+            if (password_needs_rehash($user['password'], PASSWORD_DEFAULT)) {
+                $pdo->prepare("UPDATE users SET password = ? WHERE id = ?")
+                    ->execute([password_hash($password, PASSWORD_DEFAULT), $user['id']]);
+            }
+
+            login_user($user); // regenerates the session ID
+            flash('success', 'Welcome back, ' . $user['name'] . '!');
+            redirect('dashboard.php');
+        }
     }
 }
+
+$flashes = get_flashes();
 ?>
 
 <!DOCTYPE html>
@@ -165,6 +191,21 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             font-size: 0.9rem;
         }
         .back-home:hover { color: white; }
+
+        .flash-msg {
+            padding: 10px;
+            border-radius: 6px;
+            font-size: 0.9rem;
+            margin-bottom: 20px;
+            border: 1px solid transparent;
+        }
+        .flash-msg.success { background: #d4edda; color: #155724; border-color: #c3e6cb; }
+        .flash-msg.warning { background: #fff3cd; color: #856404; border-color: #ffeeba; }
+        .flash-msg.info    { background: #d1ecf1; color: #0c5460; border-color: #bee5eb; }
+        .flash-msg.error   { background: #fee2e2; color: #991b1b; border-color: #f87171; }
+
+        .links.admin-link { margin-top: 8px; font-size: 0.75rem; }
+        .links.admin-link a { color: #999; font-weight: 400; }
     </style>
 </head>
 <body>
@@ -175,19 +216,24 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         <h2>UniFest Login</h2>
         <p class="subtitle">Welcome back! Please enter your details.</p>
 
-        <?php if($error): ?>
-            <div class="error-msg"><?= $error ?></div>
+        <?php foreach ($flashes as $f): ?>
+            <div class="flash-msg <?= e($f['type']) ?>" role="status"><?= e($f['message']) ?></div>
+        <?php endforeach; ?>
+
+        <?php if ($error): ?>
+            <div class="error-msg" role="alert"><?= e($error) ?></div>
         <?php endif; ?>
 
-        <form method="POST">
+        <form method="POST" action="login.php">
+            <?= csrf_field() ?>
             <div class="form-group">
-                <label>Email Address</label>
-                <input type="email" name="email" required placeholder="user@gmail.com">
+                <label for="email">Email Address</label>
+                <input type="email" id="email" name="email" required placeholder="user@gmail.com" value="<?= e($email) ?>" autocomplete="username">
             </div>
-            
+
             <div class="form-group">
-                <label>Password</label>
-                <input type="password" name="password" required placeholder="••••••••">
+                <label for="password">Password</label>
+                <input type="password" id="password" name="password" required placeholder="••••••••" autocomplete="current-password">
             </div>
 
             <button type="submit" class="btn">Login</button>
@@ -195,6 +241,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
         <div class="links">
             Don't have an account? <a href="register.php">Register here</a>
+        </div>
+        <div class="links admin-link">
+            <a href="admin_login.php">Admin Portal</a>
         </div>
     </div>
 

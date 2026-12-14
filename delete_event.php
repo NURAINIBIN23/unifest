@@ -1,35 +1,28 @@
 <?php
-require 'config/db.php';
-session_start();
+require_once __DIR__ . '/includes/init.php';
+require_login();
 
-if (!isset($_SESSION['user_id']) || !isset($_GET['id'])) {
-    header("Location: dashboard.php");
-    exit;
+// Deleting is a POST-only action (with CSRF token) – a plain link could be
+// triggered by another website or an <img> tag.
+if (!is_post()) {
+    redirect('dashboard.php');
+}
+csrf_verify();
+
+$event_id = input_int($_POST, 'id');
+$event = $event_id ? find_event($pdo, $event_id) : null;
+
+if (!$event) {
+    flash('error', 'Event not found.');
+    redirect('dashboard.php');
+}
+if (!can_manage_event($event)) {
+    abort(403, 'You do not have permission to delete this event.');
 }
 
-$event_id = $_GET['id'];
-$user_id = $_SESSION['user_id'];
-$role = $_SESSION['user_role'];
+// Registrations and feedback are removed by ON DELETE CASCADE (migration 001)
+$pdo->prepare("DELETE FROM events WHERE id = ?")->execute([$event_id]);
+delete_poster_file($event['poster']);
 
-// 1. Check if the user OWNS the event or is ADMIN
-$sql = "SELECT * FROM events WHERE id = ?";
-$stmt = $pdo->prepare($sql);
-$stmt->execute([$event_id]);
-$event = $stmt->fetch();
-
-if ($event) {
-    if ($role == 'admin' || $event['organizer_id'] == $user_id) {
-        // 2. Perform Delete
-        $deleteStmt = $pdo->prepare("DELETE FROM events WHERE id = ?");
-        $deleteStmt->execute([$event_id]);
-        
-        // Optional: Delete the poster image file from folder here if you want
-        
-        header("Location: dashboard.php?msg=deleted");
-    } else {
-        die("Access Denied: You do not have permission to delete this event.");
-    }
-} else {
-    die("Event not found.");
-}
-?>
+flash('success', "Event '" . $event['event_name'] . "' was deleted.");
+redirect('dashboard.php');

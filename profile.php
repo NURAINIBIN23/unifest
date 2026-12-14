@@ -1,147 +1,158 @@
 <?php
-require 'config/db.php';
-require 'includes/header.php';
+require_once __DIR__ . '/includes/init.php';
+require_login();
 
-// 1. Security Check
-if (!isset($_SESSION['user_id'])) {
-    header("Location: login.php");
-    exit;
-}
+$user_id = current_user_id();
+$errors = [];
+$form = null; // re-filled values after a failed details update
 
-$user_id = $_SESSION['user_id'];
-$success = "";
-$error = "";
+if (is_post()) {
+    csrf_verify();
+    $action = $_POST['action'] ?? '';
 
-// 2. Handle Form Submissions
-if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-    
     // --- CASE A: UPDATE PERSONAL DETAILS ---
-    if (isset($_POST['update_details'])) {
-        $name = $_POST['name'];
-        $phone = $_POST['phone'];
-        $org = $_POST['organization'];
-        // Handle interests array to string conversion
-        $interests = isset($_POST['interests']) ? implode(',', $_POST['interests']) : '';
+    if ($action === 'update_details') {
+        $posted_interests = array_filter((array) ($_POST['interests'] ?? []), 'is_string');
+        $form = [
+            'name'         => trim((string) ($_POST['name'] ?? '')),
+            'phone'        => trim((string) ($_POST['phone'] ?? '')),
+            'organization' => trim((string) ($_POST['organization'] ?? '')),
+            'interests'    => array_values(array_intersect(EVENT_TYPES, $posted_interests)),
+        ];
 
-        $sql = "UPDATE users SET name = ?, phone = ?, organization = ?, interested_categories = ? WHERE id = ?";
-        $stmt = $pdo->prepare($sql);
-        try {
-            $stmt->execute([$name, $phone, $org, $interests, $user_id]);
-            $_SESSION['user_name'] = $name; // Update session name immediately
-            $success = "Profile details updated successfully!";
-        } catch (PDOException $e) {
-            $error = "Error updating profile: " . $e->getMessage();
+        if (str_len($form['name']) < 2 || str_len($form['name']) > 100) {
+            $errors[] = 'Full name must be 2–100 characters.';
+        }
+        if (!preg_match('/^[0-9+\-\s]{7,20}$/', $form['phone'])) {
+            $errors[] = 'Phone number may only contain digits, spaces, + and - (7–20 characters).';
+        }
+        if (str_len($form['organization']) < 2 || str_len($form['organization']) > 100) {
+            $errors[] = 'Organization / Faculty must be 2–100 characters.';
+        }
+
+        if (!$errors) {
+            $pdo->prepare("UPDATE users SET name = ?, phone = ?, organization = ?, interested_categories = ? WHERE id = ?")
+                ->execute([$form['name'], $form['phone'], $form['organization'], implode(',', $form['interests']), $user_id]);
+            $_SESSION['user_name'] = $form['name'];
+            flash('success', 'Profile details updated successfully!');
+            redirect('profile.php');
         }
     }
 
     // --- CASE B: CHANGE PASSWORD ---
-    if (isset($_POST['change_password'])) {
-        $current_pass = $_POST['current_password'];
-        $new_pass = $_POST['new_password'];
-        $confirm_pass = $_POST['confirm_password'];
-
-        // Fetch current password hash
+    elseif ($action === 'change_password') {
         $stmt = $pdo->prepare("SELECT password FROM users WHERE id = ?");
         $stmt->execute([$user_id]);
-        $user = $stmt->fetch();
+        $hash = (string) $stmt->fetchColumn();
 
-        if (password_verify($current_pass, $user['password'])) {
-            if ($new_pass === $confirm_pass) {
-                if (strlen($new_pass) >= 6) { // Basic validation
-                    $new_hash = password_hash($new_pass, PASSWORD_BCRYPT);
-                    $updateStmt = $pdo->prepare("UPDATE users SET password = ? WHERE id = ?");
-                    $updateStmt->execute([$new_hash, $user_id]);
-                    $success = "Password changed successfully!";
-                } else {
-                    $error = "New password must be at least 6 characters long.";
-                }
-            } else {
-                $error = "New passwords do not match.";
-            }
+        $new     = (string) ($_POST['new_password'] ?? '');
+        $confirm = (string) ($_POST['confirm_password'] ?? '');
+
+        if (!password_verify((string) ($_POST['current_password'] ?? ''), $hash)) {
+            $errors[] = 'Incorrect current password.';
         } else {
-            $error = "Incorrect current password.";
+            $errors = validate_password($new, $confirm);
+            if (password_verify($new, $hash)) {
+                $errors[] = 'The new password must be different from the current one.';
+            }
+        }
+
+        if (!$errors) {
+            $pdo->prepare("UPDATE users SET password = ? WHERE id = ?")
+                ->execute([password_hash($new, PASSWORD_DEFAULT), $user_id]);
+            session_regenerate_id(true); // new session ID after a credential change
+            flash('success', 'Password changed successfully!');
+            redirect('profile.php');
         }
     }
 }
 
-// 3. Fetch User Data to Display
+// Fetch current data for display
 $stmt = $pdo->prepare("SELECT * FROM users WHERE id = ?");
 $stmt->execute([$user_id]);
-$user = $stmt->fetch();
+$user = $stmt->fetch(PDO::FETCH_ASSOC);
 
-// Convert stored interests string back to array for the form
-$user_interests = explode(',', $user['interested_categories']);
+$form ??= [
+    'name'         => $user['name'],
+    'phone'        => $user['phone'],
+    'organization' => $user['organization'],
+    'interests'    => explode(',', (string) $user['interested_categories']),
+];
+
+$page_title = 'My Profile';
+require __DIR__ . '/includes/header.php';
 ?>
 
-<div class="container" style="max-width: 800px;">
+<div style="max-width: 800px; margin: auto;">
     <h2>My Profile</h2>
-    
-    <?php if ($success): ?>
-        <p style="background: #d4edda; color: #155724; padding: 10px; border-radius: 5px;"><?= $success ?></p>
-    <?php endif; ?>
-    
-    <?php if ($error): ?>
-        <p style="background: #f8d7da; color: #721c24; padding: 10px; border-radius: 5px;"><?= $error ?></p>
+
+    <?php if ($errors): ?>
+        <ul class="form-errors" role="alert">
+            <?php foreach ($errors as $err): ?>
+                <li><?= e($err) ?></li>
+            <?php endforeach; ?>
+        </ul>
     <?php endif; ?>
 
     <div style="display: flex; gap: 40px; flex-wrap: wrap;">
-        
+
         <div style="flex: 1; min-width: 300px;">
             <h3 style="color: var(--primary-color); border-bottom: 2px solid #ddd; padding-bottom: 10px;">Personal Details</h3>
             <form method="POST">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="update_details">
                 <div class="form-group">
-                    <label>Full Name</label>
-                    <input type="text" name="name" value="<?= htmlspecialchars($user['name']) ?>" required>
+                    <label for="name">Full Name</label>
+                    <input type="text" id="name" name="name" maxlength="100" value="<?= e($form['name']) ?>" required>
                 </div>
                 <div class="form-group">
-                    <label>Email (Cannot be changed)</label>
-                    <input type="email" value="<?= htmlspecialchars($user['email']) ?>" disabled style="background: #eee;">
+                    <label for="email">Email (Cannot be changed)</label>
+                    <input type="email" id="email" value="<?= e($user['email']) ?>" disabled style="background: #eee;">
                 </div>
                 <div class="form-group">
-                    <label>Phone</label>
-                    <input type="text" name="phone" value="<?= htmlspecialchars($user['phone']) ?>" required>
+                    <label for="phone">Phone</label>
+                    <input type="text" id="phone" name="phone" maxlength="20" value="<?= e($form['phone']) ?>" required>
                 </div>
                 <div class="form-group">
-                    <label>Organization / Faculty</label>
-                    <input type="text" name="organization" value="<?= htmlspecialchars($user['organization']) ?>" required>
+                    <label for="organization">Organization / Faculty</label>
+                    <input type="text" id="organization" name="organization" maxlength="100" value="<?= e($form['organization']) ?>" required>
                 </div>
                 <div class="form-group">
-                    <label>Interests</label>
-                    <select name="interests[]" multiple style="height: 120px;">
-                        <?php 
-                        $cats = ['Workshop', 'Seminar', 'Competition', 'Festival', 'Sport', 'Course'];
-                        foreach ($cats as $cat) {
-                            $selected = in_array($cat, $user_interests) ? 'selected' : '';
-                            echo "<option value='$cat' $selected>$cat</option>";
-                        }
-                        ?>
+                    <label for="interests">Interests</label>
+                    <select id="interests" name="interests[]" multiple style="height: 120px;">
+                        <?php foreach (EVENT_TYPES as $cat): ?>
+                            <option value="<?= e($cat) ?>" <?= in_array($cat, $form['interests'], true) ? 'selected' : '' ?>><?= e($cat) ?></option>
+                        <?php endforeach; ?>
                     </select>
                     <small style="color: #666;">Hold Ctrl/Cmd to select multiple.</small>
                 </div>
-                <button type="submit" name="update_details" class="btn">Save Changes</button>
+                <button type="submit" class="btn">Save Changes</button>
             </form>
         </div>
 
         <div style="flex: 1; min-width: 300px;">
             <h3 style="color: var(--primary-color); border-bottom: 2px solid #ddd; padding-bottom: 10px;">Change Password</h3>
             <form method="POST" style="background: #f9f9f9; padding: 20px; border-radius: 8px;">
+                <?= csrf_field() ?>
+                <input type="hidden" name="action" value="change_password">
                 <div class="form-group">
-                    <label>Current Password</label>
-                    <input type="password" name="current_password" required>
+                    <label for="current_password">Current Password</label>
+                    <input type="password" id="current_password" name="current_password" required autocomplete="current-password">
                 </div>
                 <hr style="margin: 20px 0; border: 0; border-top: 1px solid #ddd;">
                 <div class="form-group">
-                    <label>New Password</label>
-                    <input type="password" name="new_password" required>
+                    <label for="new_password">New Password</label>
+                    <input type="password" id="new_password" name="new_password" required minlength="<?= PASSWORD_MIN_LENGTH ?>" maxlength="72" autocomplete="new-password">
+                    <small style="color: #666;">At least <?= PASSWORD_MIN_LENGTH ?> characters, with a letter and a number.</small>
                 </div>
                 <div class="form-group">
-                    <label>Confirm New Password</label>
-                    <input type="password" name="confirm_password" required>
+                    <label for="confirm_password">Confirm New Password</label>
+                    <input type="password" id="confirm_password" name="confirm_password" required maxlength="72" autocomplete="new-password">
                 </div>
-                <button type="submit" name="change_password" class="btn" style="background: #333;">Update Password</button>
+                <button type="submit" class="btn" style="background: #333;">Update Password</button>
             </form>
         </div>
     </div>
 </div>
 
-<?php require 'includes/footer.php'; ?>
+<?php require __DIR__ . '/includes/footer.php'; ?>

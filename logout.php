@@ -1,9 +1,12 @@
 <?php
-session_start();       // 1. Resume the current session
-session_unset();       // 2. Clear all session variables
-session_destroy();     // 3. Destroy the session completely
+require_once __DIR__ . '/includes/init.php';
 
-// 4. Redirect user back to the Login page
-header("Location: login.php");
-exit;
-?>
+// Admins go back to the Admin Portal, everyone else to the user login
+$was_admin = has_role('admin');
+
+logout_user();   // clears session data AND the session cookie
+
+// Start a fresh, empty session just to carry the confirmation message
+session_start();
+flash('success', 'You have been logged out.');
+redirect($was_admin ? 'admin_login.php' : 'login.php');

@@ -1,16 +1,12 @@
 <?php
-require 'config/db.php';
-require 'includes/header.php';
+require_once __DIR__ . '/includes/init.php';
+require_role('admin');
 
-// Security Check: Admin Only
-if (!isset($_SESSION['user_id']) || $_SESSION['user_role'] != 'admin') {
-    header("Location: dashboard.php");
-    exit;
-}
+// All users, newest first
+$users = $pdo->query("SELECT * FROM users ORDER BY created_at DESC")->fetchAll();
 
-// Fetch all users sorted by newest first
-$stmt = $pdo->query("SELECT * FROM users ORDER BY created_at DESC");
-$users = $stmt->fetchAll();
+$page_title = 'User Management';
+require __DIR__ . '/includes/header.php';
 ?>
 
 <h2>User Management</h2>
@@ -27,30 +23,46 @@ $users = $stmt->fetchAll();
     </thead>
     <tbody>
         <?php foreach ($users as $u): ?>
+            <?php $uid = (int) $u['id']; ?>
             <tr style="border-bottom: 1px solid #ddd;">
                 <td style="padding: 10px;">
-                    <strong><?= htmlspecialchars($u['name']) ?></strong><br>
-                    <small style="color:#666;"><?= htmlspecialchars($u['email']) ?></small>
+                    <strong><?= e($u['name']) ?></strong><br>
+                    <small style="color:#666;"><?= e($u['email']) ?></small>
                 </td>
-                <td style="padding: 10px;"><?= ucfirst($u['role']) ?></td>
+                <td style="padding: 10px;"><?= e(ucfirst((string) $u['role'])) ?></td>
                 <td style="padding: 10px;">
-                    <?php if (isset($u['status']) && $u['status'] == 'suspended'): ?>
+                    <?php if ($u['status'] === 'suspended'): ?>
                         <span style="color:red; font-weight:bold;">Suspended</span>
                     <?php else: ?>
                         <span style="color:green;">Active</span>
                     <?php endif; ?>
                 </td>
                 <td style="padding: 10px;">
-                    <?php if ($u['id'] != $_SESSION['user_id']): ?>
-                        <a href="edit_user.php?id=<?= $u['id'] ?>" class="btn" style="padding:5px 10px; background:blue; font-size:0.8rem; margin-right:5px;">Edit</a>
-                        
-                        <?php if (isset($u['status']) && $u['status'] == 'active'): ?>
-                            <a href="admin_action.php?action=suspend_user&id=<?= $u['id'] ?>" class="btn" style="padding:5px 10px; background:orange; font-size:0.8rem; margin-right:5px;" onclick="return confirm('Suspend this user?')">Suspend</a>
-                        <?php elseif (isset($u['status']) && $u['status'] == 'suspended'): ?>
-                            <a href="admin_action.php?action=activate_user&id=<?= $u['id'] ?>" class="btn" style="padding:5px 10px; background:green; font-size:0.8rem; margin-right:5px;">Activate</a>
+                    <?php if ($uid !== current_user_id()): ?>
+                        <a href="edit_user.php?id=<?= $uid ?>" class="btn" style="padding:5px 10px; background:blue; font-size:0.8rem; margin-right:5px;">Edit</a>
+
+                        <?php if ($u['status'] === 'suspended'): ?>
+                            <form method="POST" action="admin_action.php" class="inline-form">
+                                <?= csrf_field() ?>
+                                <input type="hidden" name="action" value="activate_user">
+                                <input type="hidden" name="id" value="<?= $uid ?>">
+                                <button type="submit" class="btn" style="padding:5px 10px; background:green; font-size:0.8rem; margin-right:5px;">Activate</button>
+                            </form>
+                        <?php else: ?>
+                            <form method="POST" action="admin_action.php" class="inline-form" onsubmit="return confirm('Suspend this user? They will be logged out immediately.');">
+                                <?= csrf_field() ?>
+                                <input type="hidden" name="action" value="suspend_user">
+                                <input type="hidden" name="id" value="<?= $uid ?>">
+                                <button type="submit" class="btn" style="padding:5px 10px; background:orange; font-size:0.8rem; margin-right:5px;">Suspend</button>
+                            </form>
                         <?php endif; ?>
 
-                        <a href="admin_action.php?action=delete_user&id=<?= $u['id'] ?>" class="btn" style="padding:5px 10px; background:red; font-size:0.8rem;" onclick="return confirm('Delete user? This will delete all their events too.')">Delete</a>
+                        <form method="POST" action="admin_action.php" class="inline-form" onsubmit="return confirm('Delete this user? Their events, registrations, reviews and notifications will also be deleted. This cannot be undone.');">
+                            <?= csrf_field() ?>
+                            <input type="hidden" name="action" value="delete_user">
+                            <input type="hidden" name="id" value="<?= $uid ?>">
+                            <button type="submit" class="btn" style="padding:5px 10px; background:red; font-size:0.8rem;">Delete</button>
+                        </form>
                     <?php else: ?>
                         <span style="color:#999;">(You)</span>
                     <?php endif; ?>
@@ -60,4 +72,4 @@ $users = $stmt->fetchAll();
     </tbody>
 </table>
 
-<?php require 'includes/footer.php'; ?>
+<?php require __DIR__ . '/includes/footer.php'; ?>
