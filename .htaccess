@@ -1,0 +1,8 @@
+# UniFest – web root protection (Apache 2.4 / XAMPP)
+Options -Indexes
+
+# Block data, docs, config-like files and dotfiles/folders (.vscode, .git, .htaccess)
+<FilesMatch "(^\.|\.(sql|txt|log|md|json|ini|bak|zip)$)">
+    Require all denied
+</FilesMatch>
+RedirectMatch 404 /\.(git|vscode)(/|$)
