@@ -66,7 +66,14 @@ $page_title = 'Create Event';
 require __DIR__ . '/includes/header.php';
 ?>
 
-<h2>Create New Event</h2>
+<a href="dashboard.php" class="back-link"><?= icon('arrow') ?>Back to Dashboard</a>
+<div class="page-header">
+    <div>
+        <span class="eyebrow"><?= icon('plus', 'icon icon--xs') ?>New event</span>
+        <h1>Create New Event</h1>
+        <p>Your event goes live once an admin approves it.</p>
+    </div>
+</div>
 
 <?php
 $submit_label   = 'Submit Event';
