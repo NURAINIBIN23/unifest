@@ -81,7 +81,15 @@ $page_title = 'Edit Event';
 require __DIR__ . '/includes/header.php';
 ?>
 
-<h2>Edit Event: <?= e($event['event_name']) ?></h2>
+<a href="dashboard.php" class="back-link"><?= icon('arrow') ?>Back to Dashboard</a>
+<div class="page-header">
+    <div>
+        <span class="eyebrow"><?= icon('edit', 'icon icon--xs') ?>Edit event</span>
+        <h1>Edit Event: <?= e($event['event_name']) ?></h1>
+        <p><?= event_status_pill($event['status']) ?></p>
+    </div>
+    <a href="event_details.php?id=<?= $event_id ?>" class="btn btn--outline">View event page</a>
+</div>
 
 <?php
 $submit_label   = 'Update Event';
