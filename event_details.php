@@ -50,12 +50,14 @@ if (is_post()) {
                     flash('error', $reason);
                 } elseif ($reg) {
                     // Re-joining after cancelling: reuse the row (unique user+event)
-                    $pdo->prepare("UPDATE registrations SET status = 'confirmed', registration_date = CURRENT_TIMESTAMP WHERE id = ?")
-                        ->execute([$reg['id']]);
+                    // with a NEW check-in code, so an old screenshot stops working
+                    $pdo->prepare("UPDATE registrations SET status = 'confirmed', registration_date = CURRENT_TIMESTAMP,
+                                          checkin_code = ?, checked_in_at = NULL WHERE id = ?")
+                        ->execute([generate_checkin_code($pdo), $reg['id']]);
                     $joined = true;
                 } else {
-                    $pdo->prepare("INSERT INTO registrations (user_id, event_id) VALUES (?, ?)")
-                        ->execute([$user_id, $event_id]);
+                    $pdo->prepare("INSERT INTO registrations (user_id, event_id, checkin_code) VALUES (?, ?, ?)")
+                        ->execute([$user_id, $event_id, generate_checkin_code($pdo)]);
                     $joined = true;
                 }
             }
@@ -93,8 +95,9 @@ if (is_post()) {
         } elseif ($event['event_date'] < date('Y-m-d')) {
             flash('error', 'You cannot cancel after the event has taken place.');
         } else {
-            // Keep the row (history) but free the slot
-            $pdo->prepare("UPDATE registrations SET status = 'cancelled' WHERE id = ?")->execute([$reg['id']]);
+            // Keep the row (history) but free the slot; the check-in code
+            // is cleared so it can no longer be used at the door
+            $pdo->prepare("UPDATE registrations SET status = 'cancelled', checkin_code = NULL WHERE id = ?")->execute([$reg['id']]);
             flash('success', 'Registration cancelled.');
         }
     }
@@ -136,6 +139,8 @@ $taken = count_active_registrations($pdo, $event_id);
 
 $registration = $user_id ? find_registration($pdo, $user_id, $event_id) : null;
 $is_registered = $registration && $registration['status'] !== 'cancelled';
+// Rows created before migration 004 get their code on first view
+$checkin_code = $is_registered ? ensure_checkin_code($pdo, $registration) : null;
 
 $has_feedback = false;
 if ($user_id) {
@@ -173,11 +178,11 @@ require __DIR__ . '/includes/header.php';
             <p><strong>Category:</strong> <?= e($event['type']) ?></p>
             <p><strong>Registration closes:</strong> <?= e($event['registration_close_date']) ?></p>
             <p><strong>Slots:</strong>
+                <?= capacity_badge($event['max_participants'], $taken) ?>
                 <?php if ($event['max_participants'] === null): ?>
                     Unlimited (<?= $taken ?> registered)
                 <?php else: ?>
                     <?= $taken ?> / <?= (int) $event['max_participants'] ?> taken
-                    (<?= max(0, (int) $event['max_participants'] - $taken) ?> left)
                 <?php endif; ?>
             </p>
         </div>
@@ -192,6 +197,16 @@ require __DIR__ . '/includes/header.php';
                 <div style="padding: 15px; background: #d4edda; color: #155724; border-radius: 5px; margin-bottom: 15px;">
                     ✅ You are registered for this event<?= $registration['status'] === 'attended' ? ' (attendance recorded)' : '' ?>.
                 </div>
+
+                <?php if ($registration['status'] === 'confirmed' && $checkin_code): ?>
+                    <div class="checkin-ticket">
+                        <span class="checkin-ticket__label">Your check-in code</span>
+                        <span class="checkin-ticket__code"><?= e(format_checkin_code($checkin_code)) ?></span>
+                        <span class="checkin-ticket__hint">Show this code to the organizer when you arrive.</span>
+                    </div>
+                <?php elseif ($registration['status'] === 'attended' && !empty($registration['checked_in_at'])): ?>
+                    <p class="checkin-ticket__hint">Checked in on <?= e(date('j M Y, g:i A', strtotime($registration['checked_in_at']))) ?>.</p>
+                <?php endif; ?>
 
                 <div style="margin-top: 20px; border: 1px solid #ddd; padding: 20px; border-radius: 8px;">
                     <h3>Rate & Review</h3>
