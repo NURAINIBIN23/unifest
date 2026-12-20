@@ -6,6 +6,11 @@
  *   Events ............ find_event(), can_manage_event(), can_view_event(),
  *                       count_active_registrations(), find_registration(),
  *                       registration_status(), validate_event_input()
+ *   Event search ...... search_events()                          (CR-002)
+ *   Capacity .......... capacity_info(), capacity_badge()        (CR-002)
+ *   Check-in codes .... generate_checkin_code(), ensure_checkin_code(),
+ *                       normalise_checkin_code(), format_checkin_code(),
+ *                       check_in_by_code()                       (CR-002)
  *   Posters ........... handle_poster_upload(), delete_poster_file(), poster_url()
  *   Users ............. role_to_category(), validate_password()
  *   Login throttling .. login_is_throttled(), record_failed_login(), clear_failed_logins()
@@ -39,6 +44,22 @@ const POSTER_PLACEHOLDER = 'assets/default-poster.png';
 const LOGIN_MAX_FAILURES_PER_EMAIL = 5;   // within LOGIN_WINDOW_SECONDS
 const LOGIN_MAX_FAILURES_PER_IP    = 20;
 const LOGIN_WINDOW_SECONDS         = 15 * 60;
+
+// CR-002: event search, capacity badges, check-in codes
+const EVENT_WHEN = [               // index.php "When" filter
+    'all'      => 'Any date',
+    'upcoming' => 'Upcoming',
+    'past'     => 'Past events',
+];
+const EVENT_SORTS = [              // index.php "Sort by" choices
+    'date'    => 'Date (soonest first)',
+    'newest'  => 'Recently added',
+    'popular' => 'Most registrations',
+    'seats'   => 'Most seats left',
+];
+const CAPACITY_LOW_SHARE   = 0.2;  // "Few seats left" at or under 20% remaining
+const CHECKIN_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I
+const CHECKIN_CODE_LENGTH   = 8;   // matches registrations.checkin_code CHAR(8)
 
 // ===========================================================================
 // NOTIFICATIONS
@@ -191,6 +212,238 @@ function registration_status(array $event, int $taken): array
         return [false, 'This event is full.'];
     }
     return [true, ''];
+}
+
+// ===========================================================================
+// EVENT SEARCH (CR-002)
+// ===========================================================================
+
+/**
+ * Approved events matching the home-page filters, each with a `taken`
+ * column (registrations that hold a seat: confirmed or attended).
+ *
+ * @param array $f Raw filters, usually $_GET:
+ *                 search, category, mode, when, seats (1 = only with seats), sort
+ * @param bool  $guest Guests only see public events.
+ * @return array{0: array, 1: array} [events, cleaned filters for the form]
+ */
+function search_events(PDO $pdo, array $f, bool $guest): array
+{
+    $clean = [
+        'search'   => trim((string) ($f['search'] ?? '')),
+        'category' => (string) ($f['category'] ?? ''),
+        'mode'     => (string) ($f['mode'] ?? ''),
+        'when'     => (string) ($f['when'] ?? 'all'),
+        'seats'    => ($f['seats'] ?? '') === '1',
+        'sort'     => (string) ($f['sort'] ?? 'date'),
+    ];
+    // Unknown values are ignored instead of reaching SQL
+    if (str_len($clean['search']) > 100) {
+        $clean['search'] = function_exists('mb_substr')
+            ? mb_substr($clean['search'], 0, 100, 'UTF-8')
+            : substr($clean['search'], 0, 100);
+    }
+    if (!in_array($clean['category'], EVENT_TYPES, true)) {
+        $clean['category'] = '';
+    }
+    if (!in_array($clean['mode'], EVENT_MODES, true)) {
+        $clean['mode'] = '';
+    }
+    if (!array_key_exists($clean['when'], EVENT_WHEN)) {
+        $clean['when'] = 'all';
+    }
+    if (!array_key_exists($clean['sort'], EVENT_SORTS)) {
+        $clean['sort'] = 'date';
+    }
+
+    // Inner query: one row per approved event + its seat count
+    $sql = "SELECT * FROM (
+                SELECT e.*,
+                       (SELECT COUNT(*) FROM registrations r
+                         WHERE r.event_id = e.id
+                           AND r.status IN ('confirmed', 'attended')) AS taken
+                  FROM events e
+                 WHERE e.status = 'approved'
+            ) ev WHERE 1 = 1";
+    $params = [];
+
+    if ($guest) {
+        $sql .= " AND ev.visibility = 'public'";
+    }
+    if ($clean['search'] !== '') {
+        // Name OR venue; LIKE wildcards typed by the user match literally
+        $like = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $clean['search']) . '%';
+        $sql .= " AND (ev.event_name LIKE ? ESCAPE '!' OR ev.venue LIKE ? ESCAPE '!')";
+        $params[] = $like;
+        $params[] = $like;
+    }
+    if ($clean['category'] !== '') {
+        $sql .= " AND ev.type = ?";
+        $params[] = $clean['category'];
+    }
+    if ($clean['mode'] !== '') {
+        $sql .= " AND ev.mode = ?";
+        $params[] = $clean['mode'];
+    }
+    if ($clean['when'] === 'upcoming') {
+        $sql .= " AND ev.event_date >= ?";
+        $params[] = date('Y-m-d'); // PHP date = UMS time (init.php)
+    } elseif ($clean['when'] === 'past') {
+        $sql .= " AND ev.event_date < ?";
+        $params[] = date('Y-m-d');
+    }
+    if ($clean['seats']) {
+        $sql .= " AND (ev.max_participants IS NULL OR ev.taken < ev.max_participants)";
+    }
+
+    $sql .= match ($clean['sort']) {
+        'newest'  => " ORDER BY ev.id DESC",
+        'popular' => " ORDER BY ev.taken DESC, ev.event_date ASC",
+        // Unlimited events first, then by seats remaining
+        'seats'   => " ORDER BY (ev.max_participants IS NULL) DESC,
+                                (ev.max_participants - ev.taken) DESC, ev.event_date ASC",
+        default   => " ORDER BY ev.event_date ASC, ev.event_time ASC",
+    };
+
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    return [$stmt->fetchAll(PDO::FETCH_ASSOC), $clean];
+}
+
+// ===========================================================================
+// CAPACITY BADGES (CR-002)
+// ===========================================================================
+
+/**
+ * Seat status for an event.
+ * @return array{level: string, label: string, left: ?int}
+ *         level: unlimited | open | low | full
+ */
+function capacity_info($max, int $taken): array
+{
+    if ($max === null || $max === '') {
+        return ['level' => 'unlimited', 'label' => 'Open entry', 'left' => null];
+    }
+    $max  = (int) $max;
+    $left = max(0, $max - $taken);
+
+    if ($left === 0) {
+        return ['level' => 'full', 'label' => 'Full', 'left' => 0];
+    }
+    if ($left <= max(1, (int) floor($max * CAPACITY_LOW_SHARE))) {
+        return ['level' => 'low', 'label' => $left . ($left === 1 ? ' seat' : ' seats') . ' left', 'left' => $left];
+    }
+    return ['level' => 'open', 'label' => $left . ' of ' . $max . ' seats left', 'left' => $left];
+}
+
+/** Badge HTML (escaped) for an event's capacity. CSS: .cap-badge--<level> */
+function capacity_badge($max, int $taken): string
+{
+    $c = capacity_info($max, $taken);
+    return '<span class="cap-badge cap-badge--' . e($c['level']) . '">' . e($c['label']) . '</span>';
+}
+
+// ===========================================================================
+// CHECK-IN CODES (CR-002, column added by migrations/004_checkin_codes.sql)
+// ===========================================================================
+
+/** A new random code that no registration uses yet. */
+function generate_checkin_code(PDO $pdo): string
+{
+    $exists = $pdo->prepare("SELECT 1 FROM registrations WHERE checkin_code = ?");
+    $last   = strlen(CHECKIN_CODE_ALPHABET) - 1;
+
+    for ($attempt = 0; $attempt < 10; $attempt++) {
+        $code = '';
+        for ($i = 0; $i < CHECKIN_CODE_LENGTH; $i++) {
+            $code .= CHECKIN_CODE_ALPHABET[random_int(0, $last)];
+        }
+        $exists->execute([$code]);
+        if (!$exists->fetchColumn()) {
+            return $code;
+        }
+    }
+    throw new RuntimeException('Could not generate a unique check-in code.');
+}
+
+/**
+ * The registration's code, creating one for rows made before migration 004.
+ * Cancelled registrations have no usable code.
+ */
+function ensure_checkin_code(PDO $pdo, array $registration): ?string
+{
+    if ($registration['status'] === 'cancelled') {
+        return null;
+    }
+    if (!empty($registration['checkin_code'])) {
+        return $registration['checkin_code'];
+    }
+    $code = generate_checkin_code($pdo);
+    $pdo->prepare("UPDATE registrations SET checkin_code = ? WHERE id = ? AND checkin_code IS NULL")
+        ->execute([$code, $registration['id']]);
+    return $code;
+}
+
+/** "abcd-efgh " -> "ABCDEFGH"; null when it cannot be a valid code. */
+function normalise_checkin_code(string $input): ?string
+{
+    $code = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $input));
+    if (strlen($code) !== CHECKIN_CODE_LENGTH) {
+        return null;
+    }
+    // Every character must come from the alphabet (rejects 0, O, 1, I)
+    return strspn($code, CHECKIN_CODE_ALPHABET) === CHECKIN_CODE_LENGTH ? $code : null;
+}
+
+/** "ABCDEFGH" -> "ABCD-EFGH" for display. */
+function format_checkin_code(string $code): string
+{
+    return substr($code, 0, 4) . '-' . substr($code, 4);
+}
+
+/**
+ * Check a participant in by the code they show at the door.
+ * Only codes belonging to THIS event work, so an organizer cannot check
+ * in registrations of someone else's event.
+ *
+ * @return array{0: bool, 1: string} [success, message for flash()]
+ */
+function check_in_by_code(PDO $pdo, int $event_id, string $input): array
+{
+    $code = normalise_checkin_code($input);
+    if ($code === null) {
+        return [false, 'That is not a valid check-in code. Codes have 8 characters (letters and digits 2-9, no O or I), e.g. ABCD-EF23.'];
+    }
+
+    $stmt = $pdo->prepare(
+        "SELECT r.id, r.status, r.checked_in_at, u.name
+           FROM registrations r
+           JOIN users u ON r.user_id = u.id
+          WHERE r.checkin_code = ? AND r.event_id = ?"
+    );
+    $stmt->execute([$code, $event_id]);
+    $reg = $stmt->fetch(PDO::FETCH_ASSOC);
+
+    if (!$reg) {
+        return [false, 'No registration for this event has code ' . format_checkin_code($code) . '.'];
+    }
+    if ($reg['status'] === 'cancelled') {
+        return [false, $reg['name'] . ' cancelled their registration.'];
+    }
+    if ($reg['status'] === 'attended') {
+        $when = $reg['checked_in_at'] ? ' at ' . date('j M Y, g:i A', strtotime($reg['checked_in_at'])) : '';
+        return [false, $reg['name'] . ' is already checked in' . $when . '.'];
+    }
+
+    $upd = $pdo->prepare(
+        "UPDATE registrations SET status = 'attended', checked_in_at = ?
+          WHERE id = ? AND status = 'confirmed'"
+    );
+    $upd->execute([date('Y-m-d H:i:s'), $reg['id']]);
+
+    return $upd->rowCount()
+        ? [true, $reg['name'] . ' is checked in.']
+        : [false, 'That registration could not be updated. Please try again.'];
 }
 
 /**
