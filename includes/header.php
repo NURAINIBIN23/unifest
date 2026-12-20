@@ -6,7 +6,7 @@
  * including this file, and may set $page_title first.
  */
 require_once __DIR__ . '/init.php';
-
+require_once __DIR__ . '/ui.php';
 // Unread notification count for the bell badge
 $unread_count = 0;
 if (is_logged_in()) {
