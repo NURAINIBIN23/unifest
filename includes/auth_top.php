@@ -5,6 +5,7 @@
  * Close with includes/auth_bottom.php.
  */
 $auth_variant = $auth_variant ?? 'user';
+require_once __DIR__ . '/ui.php';
 require __DIR__ . '/head.php';
 ?>
 <body>
