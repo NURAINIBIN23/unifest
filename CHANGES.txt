@@ -200,3 +200,62 @@ assets/img/no-poster.svg  REMOVED (replaced by default-poster.png; delete
                           the old file from htdocs if you like).
 
 All posters are 800x450 JPG, generated with Python/Pillow.
+
+
+=========================================================================
+CR-002 – Event evolution (branch: feature-event-evolution)
+=========================================================================
+
+HOW TO APPLY
+------------
+Run once, after 001-003 (phpMyAdmin > UniFest_db > SQL tab):
+  migrations/004_checkin_codes.sql   (safe to run again)
+
+WHAT CHANGED
+------------
+1. Event search (index.php, search_events() in includes/functions.php)
+   - Search matches the event name OR the venue.
+   - New filters: mode (Physical/Online/Hybrid), When (any date /
+     upcoming / past), "Seats available" (hides full events).
+   - Sort by: date (default, as before), recently added, most
+     registrations, most seats left.
+   - All filter values are whitelisted; unknown values fall back to the
+     defaults, so the old ?search=&category= links keep working.
+
+2. Capacity badges (capacity_info(), capacity_badge())
+   - Home cards, event details and the Participants page show one badge:
+     Open entry (no limit), "N of M seats left", "N seats left" (at or
+     under 20% remaining, amber) or Full (red).
+   - Seats counted = confirmed + attended, the same rule as
+     registration_status(), so the badge and the Join button agree.
+
+3. Check-in codes (migration 004, event_details.php, view_participants.php)
+   - registrations.checkin_code CHAR(8) UNIQUE + checked_in_at DATETIME.
+   - Joining (or re-joining after cancelling) creates a new random code
+     from A-Z/2-9 without 0/O/1/I. Cancelling clears it.
+   - Participants see their code as ABCD-EFGH on the event page.
+   - Organizers type the code on the Participants page; it is accepted
+     in any case, with or without the dash. Only codes of THAT event
+     work. Used, cancelled and unknown codes give a clear message.
+   - "Mark Present" stays as a manual fallback and now records the time.
+   - Rows created before migration 004 get a code on first view
+     (ensure_checkin_code()).
+
+FILES
+-----
+migrations/004_checkin_codes.sql   new
+includes/functions.php             search, capacity and check-in helpers
+index.php                          filter form + capacity badge per card
+event_details.php                  code on join/re-join/cancel, ticket box
+view_participants.php              check-in panel, checked-in time
+assets/style.css                   .event-filters, .cap-badge, .checkin-*
+
+REGRESSION CHECKS (run on XAMPP after migration 004)
+-----------------
+- Home with no filters lists the same events in the same order as before.
+- Guest sees public events only; university events still need login.
+- Join, cancel, re-join: seat counts and badge update; new code each time.
+- Full event: badge "Full", Join button replaced by "This event is full."
+- Check-in: valid code -> Present + time; same code again -> "already
+  checked in"; code from another event -> rejected; cancelled -> rejected.
+- CSV export, broadcast message and feedback unchanged.

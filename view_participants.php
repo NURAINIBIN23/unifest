@@ -22,16 +22,22 @@ if (is_post()) {
     csrf_verify();
     $action = $_POST['action'] ?? '';
 
-    // --- Mark Present ---
-    if ($action === 'mark_present') {
+    // --- Check in by code (CR-002) ---
+    if ($action === 'check_in') {
+        [$ok, $message] = check_in_by_code($pdo, $event_id, (string) ($_POST['checkin_code'] ?? ''));
+        flash($ok ? 'success' : 'error', $message);
+    }
+
+    // --- Mark Present (manual fallback, e.g. participant lost their code) ---
+    elseif ($action === 'mark_present') {
         $reg_id = input_int($_POST, 'reg_id');
         // "AND event_id = ?" stops an organizer marking registrations of
         // someone else's event by changing the reg_id (IDOR fix)
         $stmt = $pdo->prepare(
-            "UPDATE registrations SET status = 'attended'
+            "UPDATE registrations SET status = 'attended', checked_in_at = ?
               WHERE id = ? AND event_id = ? AND status = 'confirmed'"
         );
-        $stmt->execute([$reg_id, $event_id]);
+        $stmt->execute([date('Y-m-d H:i:s'), $reg_id, $event_id]);
         flash($stmt->rowCount() ? 'success' : 'error',
               $stmt->rowCount() ? 'Attendance recorded.' : 'That registration could not be updated.');
     }
@@ -66,7 +72,8 @@ if (is_post()) {
 
 // 3. Participants (cancelled registrations are not listed)
 $stmt = $pdo->prepare(
-    "SELECT r.id AS reg_id, r.status AS attendance_status, u.name, u.email, u.phone, u.organization
+    "SELECT r.id AS reg_id, r.status AS attendance_status, r.checked_in_at,
+            u.name, u.email, u.phone, u.organization
        FROM registrations r
        JOIN users u ON r.user_id = u.id
       WHERE r.event_id = ? AND r.status IN ('confirmed', 'attended')
@@ -74,6 +81,8 @@ $stmt = $pdo->prepare(
 );
 $stmt->execute([$event_id]);
 $participants = $stmt->fetchAll();
+
+$checked_in = count(array_filter($participants, fn($p) => $p['attendance_status'] === 'attended'));
 
 $page_title = 'Participants';
 require __DIR__ . '/includes/header.php';
@@ -87,6 +96,24 @@ require __DIR__ . '/includes/header.php';
     <a href="export_participants.php?id=<?= $event_id ?>" class="btn" style="background-color: green;">
         Download Excel/CSV
     </a>
+</div>
+
+<div class="checkin-panel">
+    <div>
+        <h3 style="margin-top: 0;">Check in a participant</h3>
+        <p class="checkin-panel__stats">
+            <?= capacity_badge($event['max_participants'], count($participants)) ?>
+            <strong><?= $checked_in ?></strong> of <?= count($participants) ?> checked in
+        </p>
+    </div>
+    <form method="POST" class="checkin-panel__form">
+        <?= csrf_field() ?>
+        <input type="hidden" name="action" value="check_in">
+        <label for="checkin_code" class="visually-hidden">Check-in code</label>
+        <input type="text" id="checkin_code" name="checkin_code" required autofocus autocomplete="off"
+               maxlength="12" placeholder="ABCD-EF23" class="checkin-panel__input">
+        <button type="submit" class="btn">Check in</button>
+    </form>
 </div>
 
 <table style="width:100%; border-collapse: collapse; background: white; box-shadow: 0 0 10px rgba(0,0,0,0.1);">
@@ -113,6 +140,9 @@ require __DIR__ . '/includes/header.php';
                     <td style="padding: 12px;">
                         <?php if ($p['attendance_status'] === 'attended'): ?>
                             <span style="color: green; font-weight: bold;">✔ Present</span>
+                            <?php if ($p['checked_in_at']): ?>
+                                <br><small style="color: #666;"><?= e(date('j M, g:i A', strtotime($p['checked_in_at']))) ?></small>
+                            <?php endif; ?>
                         <?php else: ?>
                             <span style="color: orange;">Registered</span>
                         <?php endif; ?>
