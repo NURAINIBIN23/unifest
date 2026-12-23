@@ -1,5 +1,5 @@
 PROJECT: UniFest - Campus Event Management System
-VERSION: v2.0.0-dev (branch: refactor-db-security)
+VERSION: v2.0.0-dev
 
 --- PROJECT DESCRIPTION ---
 UniFest is a web-based Campus Event Management System designed to help
@@ -22,6 +22,7 @@ Apache must allow .htaccess files (XAMPP default: AllowOverride All).
      migrations/002_login_attempts.sql
      migrations/003_seed_demo_data.sql   (categories + demo accounts/events;
                                            optional for production, re-runnable)
+     migrations/004_checkin_codes.sql (CR-002 check-in codes ; re-runnable)
 6. Open your browser and go to: http://localhost/unifest/
    Administrators sign in at:   http://localhost/unifest/admin_login.php
 
