@@ -1,5 +1,5 @@
 PROJECT: UniFest - Campus Event Management System
-VERSION: v2.0.0-dev
+VERSION: v2.0.0
 
 --- PROJECT DESCRIPTION ---
 UniFest is a web-based Campus Event Management System designed to help
