@@ -65,40 +65,51 @@ $page_title = 'Edit User';
 require __DIR__ . '/includes/header.php';
 ?>
 
-<h2>Edit User: <?= e($user['name']) ?></h2>
+<a href="manage_users.php" class="back-link"><?= icon('arrow') ?>Back to users</a>
+<div class="page-header">
+    <div class="row">
+        <span class="avatar avatar--lg" aria-hidden="true"><?= e(initials($user['name'])) ?></span>
+        <div><h1>Edit User: <?= e($user['name']) ?></h1><p><?= e($user['email']) ?></p></div>
+    </div>
+</div>
 
 <?php if ($errors): ?>
-    <ul class="form-errors" role="alert" style="max-width:500px;">
+    <ul class="form-errors" role="alert" style="max-width:640px">
         <?php foreach ($errors as $err): ?>
             <li><?= e($err) ?></li>
         <?php endforeach; ?>
     </ul>
 <?php endif; ?>
 
-<form method="POST" style="max-width:500px;">
+<form method="POST" class="card card__body" style="max-width:640px">
     <?= csrf_field() ?>
-    <div class="form-group">
-        <label for="name">Name</label>
-        <input type="text" id="name" name="name" maxlength="100" value="<?= e($form['name']) ?>" required>
+    <div class="form-grid">
+        <div class="form-group">
+            <label for="name">Name</label>
+            <input type="text" id="name" name="name" maxlength="100" value="<?= e($form['name']) ?>" required>
+        </div>
+        <div class="form-group">
+            <label for="email">Email</label>
+            <input type="email" id="email" name="email" maxlength="100" value="<?= e($form['email']) ?>" required>
+        </div>
+        <div class="form-group">
+            <label for="phone">Phone</label>
+            <input type="text" id="phone" name="phone" maxlength="20" value="<?= e($form['phone']) ?>" required>
+        </div>
+        <div class="form-group">
+            <label for="role">Role</label>
+            <select id="role" name="role">
+                <?php foreach (ROLES as $r): ?>
+                    <option value="<?= e($r) ?>" <?= $form['role'] === $r ? 'selected' : '' ?>><?= e(ucfirst($r)) ?></option>
+                <?php endforeach; ?>
+            </select>
+            <span class="field-hint">Admins sign in through the Admin Portal.</span>
+        </div>
     </div>
-    <div class="form-group">
-        <label for="email">Email</label>
-        <input type="email" id="email" name="email" maxlength="100" value="<?= e($form['email']) ?>" required>
+    <div class="row mt-5">
+        <button type="submit" class="btn btn--primary">Update User</button>
+        <a href="manage_users.php" class="btn btn--ghost">Cancel</a>
     </div>
-    <div class="form-group">
-        <label for="phone">Phone</label>
-        <input type="text" id="phone" name="phone" maxlength="20" value="<?= e($form['phone']) ?>" required>
-    </div>
-    <div class="form-group">
-        <label for="role">Role</label>
-        <select id="role" name="role">
-            <?php foreach (ROLES as $r): ?>
-                <option value="<?= e($r) ?>" <?= $form['role'] === $r ? 'selected' : '' ?>><?= e(ucfirst($r)) ?></option>
-            <?php endforeach; ?>
-        </select>
-    </div>
-    <button type="submit" class="btn">Update User</button>
-    <a href="manage_users.php" style="margin-left:10px;">Cancel</a>
 </form>
 
 <?php require __DIR__ . '/includes/footer.php'; ?>

@@ -83,31 +83,38 @@ $page_title = 'My Profile';
 require __DIR__ . '/includes/header.php';
 ?>
 
-<div style="max-width: 800px; margin: auto;">
-    <h2>My Profile</h2>
+<div class="page-header">
+    <div class="row">
+        <span class="avatar avatar--lg" aria-hidden="true"><?= e(initials($user['name'])) ?></span>
+        <div>
+            <h1>My Profile</h1>
+            <p class="row" style="gap:.5rem"><?= pill(ucfirst($user['role']), 'primary', 'user') ?><span><?= e($user['email']) ?></span></p>
+        </div>
+    </div>
+</div>
 
-    <?php if ($errors): ?>
-        <ul class="form-errors" role="alert">
-            <?php foreach ($errors as $err): ?>
-                <li><?= e($err) ?></li>
-            <?php endforeach; ?>
-        </ul>
-    <?php endif; ?>
+<?php if ($errors): ?>
+    <ul class="form-errors" role="alert">
+        <?php foreach ($errors as $err): ?>
+            <li><?= e($err) ?></li>
+        <?php endforeach; ?>
+    </ul>
+<?php endif; ?>
 
-    <div style="display: flex; gap: 40px; flex-wrap: wrap;">
-
-        <div style="flex: 1; min-width: 300px;">
-            <h3 style="color: var(--primary-color); border-bottom: 2px solid #ddd; padding-bottom: 10px;">Personal Details</h3>
-            <form method="POST">
-                <?= csrf_field() ?>
-                <input type="hidden" name="action" value="update_details">
+<div class="grid-2 grid-2--wide-left">
+    <form method="POST" class="card">
+        <?= csrf_field() ?>
+        <input type="hidden" name="action" value="update_details">
+        <div class="card__header"><h2>Personal Details</h2></div>
+        <div class="card__body">
+            <div class="form-grid">
                 <div class="form-group">
                     <label for="name">Full Name</label>
                     <input type="text" id="name" name="name" maxlength="100" value="<?= e($form['name']) ?>" required>
                 </div>
                 <div class="form-group">
-                    <label for="email">Email (Cannot be changed)</label>
-                    <input type="email" id="email" value="<?= e($user['email']) ?>" disabled style="background: #eee;">
+                    <label for="email">Email <span class="field-hint">(cannot be changed)</span></label>
+                    <input type="email" id="email" value="<?= e($user['email']) ?>" disabled>
                 </div>
                 <div class="form-group">
                     <label for="phone">Phone</label>
@@ -117,42 +124,43 @@ require __DIR__ . '/includes/header.php';
                     <label for="organization">Organization / Faculty</label>
                     <input type="text" id="organization" name="organization" maxlength="100" value="<?= e($form['organization']) ?>" required>
                 </div>
-                <div class="form-group">
-                    <label for="interests">Interests</label>
-                    <select id="interests" name="interests[]" multiple style="height: 120px;">
+                <fieldset class="form-group span-all" style="border:0;padding:0;margin:0">
+                    <legend class="label">Interests <span class="field-hint">— used for your “Recommended For You” picks</span></legend>
+                    <div class="chip-group mt-4">
                         <?php foreach (EVENT_TYPES as $cat): ?>
-                            <option value="<?= e($cat) ?>" <?= in_array($cat, $form['interests'], true) ? 'selected' : '' ?>><?= e($cat) ?></option>
+                            <label class="chip-toggle">
+                                <input type="checkbox" name="interests[]" value="<?= e($cat) ?>" <?= in_array($cat, $form['interests'], true) ? 'checked' : '' ?>>
+                                <span><?= e($cat) ?></span>
+                            </label>
                         <?php endforeach; ?>
-                    </select>
-                    <small style="color: #666;">Hold Ctrl/Cmd to select multiple.</small>
-                </div>
-                <button type="submit" class="btn">Save Changes</button>
-            </form>
+                    </div>
+                </fieldset>
+            </div>
+            <button type="submit" class="btn btn--primary mt-5">Save Changes</button>
         </div>
+    </form>
 
-        <div style="flex: 1; min-width: 300px;">
-            <h3 style="color: var(--primary-color); border-bottom: 2px solid #ddd; padding-bottom: 10px;">Change Password</h3>
-            <form method="POST" style="background: #f9f9f9; padding: 20px; border-radius: 8px;">
-                <?= csrf_field() ?>
-                <input type="hidden" name="action" value="change_password">
-                <div class="form-group">
-                    <label for="current_password">Current Password</label>
-                    <input type="password" id="current_password" name="current_password" required autocomplete="current-password">
-                </div>
-                <hr style="margin: 20px 0; border: 0; border-top: 1px solid #ddd;">
-                <div class="form-group">
-                    <label for="new_password">New Password</label>
-                    <input type="password" id="new_password" name="new_password" required minlength="<?= PASSWORD_MIN_LENGTH ?>" maxlength="72" autocomplete="new-password">
-                    <small style="color: #666;">At least <?= PASSWORD_MIN_LENGTH ?> characters, with a letter and a number.</small>
-                </div>
-                <div class="form-group">
-                    <label for="confirm_password">Confirm New Password</label>
-                    <input type="password" id="confirm_password" name="confirm_password" required maxlength="72" autocomplete="new-password">
-                </div>
-                <button type="submit" class="btn" style="background: #333;">Update Password</button>
-            </form>
+    <form method="POST" class="card">
+        <?= csrf_field() ?>
+        <input type="hidden" name="action" value="change_password">
+        <div class="card__header"><h2>Change Password</h2><?= icon('lock') ?></div>
+        <div class="card__body">
+            <div class="form-group">
+                <label for="current_password">Current Password</label>
+                <input type="password" id="current_password" name="current_password" required autocomplete="current-password">
+            </div>
+            <div class="form-group">
+                <label for="new_password">New Password</label>
+                <input type="password" id="new_password" name="new_password" required minlength="<?= PASSWORD_MIN_LENGTH ?>" maxlength="72" autocomplete="new-password">
+                <span class="field-hint">At least <?= PASSWORD_MIN_LENGTH ?> characters, with a letter and a number.</span>
+            </div>
+            <div class="form-group">
+                <label for="confirm_password">Confirm New Password</label>
+                <input type="password" id="confirm_password" name="confirm_password" required maxlength="72" autocomplete="new-password">
+            </div>
+            <button type="submit" class="btn btn--dark">Update Password</button>
         </div>
-    </div>
+    </form>
 </div>
 
 <?php require __DIR__ . '/includes/footer.php'; ?>

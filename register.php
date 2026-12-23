@@ -98,228 +98,73 @@ if (is_post()) {
         }
     }
 }
+
+$page_title   = 'Create account';
+$auth_variant = 'user';
+$auth_wide    = true;
+require __DIR__ . '/includes/auth_top.php';
 ?>
+            <h2>Join UniFest</h2>
+            <p class="muted">Create an account to join campus events and get personalised recommendations.</p>
 
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Register - UniFest</title>
-    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600&display=swap" rel="stylesheet">
-    <style>
-        /* --- SPECIAL REGISTER PAGE STYLES --- */
-        body {
-            margin: 0;
-            padding: 0;
-            font-family: 'Poppins', sans-serif;
-            background: linear-gradient(135deg, #800000 0%, #2c0000 100%);
-            min-height: 100vh;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            padding: 20px; /* Prevent cutting off on small screens */
-        }
-        
-        .register-card {
-            background: white;
-            padding: 40px 50px;
-            border-radius: 15px;
-            box-shadow: 0 15px 35px rgba(0,0,0,0.3);
-            width: 100%;
-            max-width: 600px; /* Wider than login */
-        }
-
-        .register-card h2 {
-            color: #800000;
-            font-weight: 700;
-            margin-top: 0;
-            margin-bottom: 10px;
-            text-align: center;
-            text-transform: uppercase;
-            letter-spacing: 2px;
-        }
-
-        .subtitle {
-            color: #666;
-            margin-bottom: 30px;
-            font-size: 0.9rem;
-            text-align: center;
-        }
-
-        .form-grid {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 20px;
-        }
-
-        .form-full {
-            grid-column: span 2;
-        }
-
-        .form-group {
-            margin-bottom: 15px;
-        }
-
-        label {
-            display: block;
-            color: #333;
-            margin-bottom: 5px;
-            font-size: 0.85rem;
-            font-weight: 600;
-        }
-
-        input, select {
-            width: 100%;
-            padding: 10px;
-            border: 2px solid #eee;
-            border-radius: 8px;
-            font-family: 'Poppins', sans-serif;
-            box-sizing: border-box;
-            transition: all 0.3s ease;
-        }
-
-        select {
-            height: 120px; /* For the multiple select box */
-        }
-
-        input:focus, select:focus {
-            border-color: #800000;
-            outline: none;
-            box-shadow: 0 0 0 4px rgba(128, 0, 0, 0.1);
-        }
-
-        .btn {
-            background: #800000;
-            color: white;
-            width: 100%;
-            padding: 14px;
-            border: none;
-            border-radius: 50px;
-            font-size: 1rem;
-            font-weight: 600;
-            cursor: pointer;
-            transition: all 0.3s ease;
-            text-transform: uppercase;
-            letter-spacing: 1px;
-            margin-top: 20px;
-        }
-
-        .btn:hover {
-            background: #5c0000;
-            transform: translateY(-3px);
-            box-shadow: 0 5px 15px rgba(128, 0, 0, 0.3);
-        }
-
-        .links {
-            margin-top: 20px;
-            font-size: 0.85rem;
-            color: #666;
-            text-align: center;
-        }
-
-        .links a {
-            color: #800000;
-            text-decoration: none;
-            font-weight: 600;
-        }
-
-        .error-msg {
-            background: #fee2e2;
-            color: #991b1b;
-            padding: 10px;
-            border-radius: 6px;
-            font-size: 0.9rem;
-            margin-bottom: 20px;
-            border: 1px solid #f87171;
-            text-align: center;
-        }
-        
-        /* Mobile adjustment */
-        @media (max-width: 600px) {
-            .form-grid { grid-template-columns: 1fr; }
-            .form-full { grid-column: span 1; }
-        }
-        .error-msg ul { margin: 0; padding-left: 18px; text-align: left; }
-        .hint { color: #888; font-size: 0.75rem; }
-    </style>
-</head>
-<body>
-
-    <div class="register-card">
-        <h2>Join UniFest</h2>
-        <p class="subtitle">Create an account to manage and join campus events.</p>
-
-        <?php if ($errors): ?>
-            <div class="error-msg" role="alert">
-                <ul>
+            <?php if ($errors): ?>
+                <ul class="form-errors" role="alert">
                     <?php foreach ($errors as $err): ?>
                         <li><?= e($err) ?></li>
                     <?php endforeach; ?>
                 </ul>
-            </div>
-        <?php endif; ?>
+            <?php endif; ?>
 
-        <form method="POST" action="register.php">
-            <?= csrf_field() ?>
-            <div class="form-grid">
-                <div class="form-group">
-                    <label for="role">I am a...</label>
-                    <select id="role" name="role" required style="height: auto;">
-                        <?php foreach (SELF_REGISTER_ROLES as $value => $label): ?>
-                            <option value="<?= e($value) ?>" <?= $old['role'] === $value ? 'selected' : '' ?>><?= e($label) ?></option>
-                        <?php endforeach; ?>
-                    </select>
+            <form method="POST" action="register.php" class="card card__body">
+                <?= csrf_field() ?>
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="role">I am a…</label>
+                        <select id="role" name="role" required>
+                            <?php foreach (SELF_REGISTER_ROLES as $value => $label): ?>
+                                <option value="<?= e($value) ?>" <?= $old['role'] === $value ? 'selected' : '' ?>><?= e($label) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="name">Full name</label>
+                        <input type="text" id="name" name="name" required maxlength="100" placeholder="e.g. Nur Aisyah binti Ahmad" value="<?= e($old['name']) ?>" autocomplete="name">
+                    </div>
+                    <div class="form-group">
+                        <label for="email">Email address</label>
+                        <input type="email" id="email" name="email" required maxlength="100" placeholder="you@example.com" value="<?= e($old['email']) ?>" autocomplete="email">
+                    </div>
+                    <div class="form-group">
+                        <label for="phone">Phone number</label>
+                        <input type="text" id="phone" name="phone" required maxlength="20" placeholder="012-3456789" value="<?= e($old['phone']) ?>" autocomplete="tel">
+                    </div>
+                    <div class="form-group span-all">
+                        <label for="organization">Organization / Faculty</label>
+                        <input type="text" id="organization" name="organization" required maxlength="100" placeholder="e.g. Faculty of Computing & Informatics" value="<?= e($old['organization']) ?>">
+                    </div>
+                    <fieldset class="form-group span-all" style="border:0;padding:0;margin:0">
+                        <legend class="label">Interests <span class="field-hint">— pick at least one; we use them for recommendations</span></legend>
+                        <div class="chip-group mt-4">
+                            <?php foreach (EVENT_TYPES as $type): ?>
+                                <label class="chip-toggle">
+                                    <input type="checkbox" name="interests[]" value="<?= e($type) ?>" <?= in_array($type, $old['interests'], true) ? 'checked' : '' ?>>
+                                    <span><?= e($type) ?></span>
+                                </label>
+                            <?php endforeach; ?>
+                        </div>
+                    </fieldset>
+                    <div class="form-group">
+                        <label for="password">Create password</label>
+                        <input type="password" id="password" name="password" required minlength="<?= PASSWORD_MIN_LENGTH ?>" maxlength="72" placeholder="••••••••" autocomplete="new-password">
+                        <span class="field-hint">At least <?= PASSWORD_MIN_LENGTH ?> characters, with a letter and a number.</span>
+                    </div>
+                    <div class="form-group">
+                        <label for="confirm_password">Confirm password</label>
+                        <input type="password" id="confirm_password" name="confirm_password" required maxlength="72" placeholder="••••••••" autocomplete="new-password">
+                    </div>
                 </div>
+                <button type="submit" class="btn btn--primary btn--block btn--lg mt-5">Create account</button>
+            </form>
 
-                <div class="form-group">
-                    <label for="name">Full Name</label>
-                    <input type="text" id="name" name="name" required maxlength="100" placeholder="Full Name" value="<?= e($old['name']) ?>">
-                </div>
-
-                <div class="form-group">
-                    <label for="email">Email Address</label>
-                    <input type="email" id="email" name="email" required maxlength="100" placeholder="example@gmail.com" value="<?= e($old['email']) ?>" autocomplete="email">
-                </div>
-
-                <div class="form-group">
-                    <label for="phone">Phone Number</label>
-                    <input type="text" id="phone" name="phone" required maxlength="20" placeholder="012-3456789" value="<?= e($old['phone']) ?>" autocomplete="tel">
-                </div>
-
-                <div class="form-group form-full">
-                    <label for="organization">Organization / Faculty</label>
-                    <input type="text" id="organization" name="organization" required maxlength="100" placeholder="e.g. Faculty of Computing & Informatics" value="<?= e($old['organization']) ?>">
-                </div>
-
-                <div class="form-group form-full">
-                    <label for="interests">Interests (Hold Ctrl to select multiple)</label>
-                    <select id="interests" name="interests[]" multiple required>
-                        <?php foreach (EVENT_TYPES as $type): ?>
-                            <option value="<?= e($type) ?>" <?= in_array($type, $old['interests'], true) ? 'selected' : '' ?>><?= e($type) ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-
-                <div class="form-group">
-                    <label for="password">Create Password</label>
-                    <input type="password" id="password" name="password" required minlength="<?= PASSWORD_MIN_LENGTH ?>" maxlength="72" placeholder="••••••••" autocomplete="new-password">
-                    <span class="hint">At least <?= PASSWORD_MIN_LENGTH ?> characters, with a letter and a number.</span>
-                </div>
-
-                <div class="form-group">
-                    <label for="confirm_password">Confirm Password</label>
-                    <input type="password" id="confirm_password" name="confirm_password" required maxlength="72" placeholder="••••••••" autocomplete="new-password">
-                </div>
-            </div>
-
-            <button type="submit" class="btn">Register Account</button>
-        </form>
-
-        <div class="links">
-            Already have an account? <a href="login.php">Login here</a>
-        </div>
-    </div>
-
-</body>
-</html>
+            <p class="auth__alt">Already have an account? <a href="login.php">Log in</a></p>
+<?php require __DIR__ . '/includes/auth_bottom.php'; ?>

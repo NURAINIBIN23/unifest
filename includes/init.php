@@ -80,6 +80,7 @@ if (session_status() === PHP_SESSION_NONE) {
 // ---------------------------------------------------------------------------
 require_once APP_ROOT . '/config/db.php';        // provides $pdo
 require_once APP_ROOT . '/includes/functions.php'; // addNotification(), sendEmail()
+require_once APP_ROOT . '/includes/ui.php';        // icon() and UI view helpers
 
 // ===========================================================================
 // ESCAPING
